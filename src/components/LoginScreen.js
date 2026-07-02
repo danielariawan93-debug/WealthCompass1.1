@@ -28,8 +28,8 @@ const googleProvider = new GoogleAuthProvider();
 
 export { auth };
 
-function LoginScreen({ onLogin, T, keepSignIn, setKeepSignIn }) {
-  const [mode, setMode] = useState('login'); // login | register | forgot
+function LoginScreen({ onLogin, T, keepSignIn, setKeepSignIn, onPreview, initialMode = 'login' }) {
+  const [mode, setMode] = useState(initialMode); // login | register | forgot
   const [form, setForm] = useState({ email: '', password: '', name: '' });
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -267,6 +267,14 @@ function LoginScreen({ onLogin, T, keepSignIn, setKeepSignIn }) {
               </svg>
               Masuk dengan Google
             </button>
+
+            {/* Preview mode — browse the app with dummy data before registering */}
+            {onPreview && (
+              <button onClick={onPreview} disabled={loading}
+                style={{ width: '100%', padding: 12, borderRadius: 11, border: `1px dashed ${T.border}`, background: 'none', color: T.textSoft, cursor: loading ? 'not-allowed' : 'pointer', fontSize: 12.5, transition: 'all 0.2s' }}>
+                👀 Lihat-lihat dulu tanpa daftar
+              </button>
+            )}
           </div>
         </div>
 

@@ -7,6 +7,8 @@ import { TIERS, getTier } from "./constants/tiers";
 import { fMoney, fM, parseVal, getIDR, LS, getWealthSegment, setMoneyFull } from "./utils/helpers";
 import { syncPassiveIncome } from "./utils/passiveIncomeSync";
 import { saveAccountData, loadAccountData, saveAccountDataCloud, loadAccountDataCloud, registerReferralCode, lookupReferralCode, creditReferrer, DEFAULT_ACCOUNT_STATE } from "./utils/storage";
+import { getPreviewData } from "./utils/previewData";
+import PreviewBanner from "./components/PreviewBanner";
 import { Card, SL, Chip, Bar, TInput, TSelect, TBtn, Donut, InfoBtn, LineChart } from "./components/ui";
 import { NAV_ITEMS, Sidebar } from "./components/Sidebar";
 import UpgradePanel from "./components/UpgradePanel";
@@ -53,6 +55,9 @@ const _pwaQuickOpen = (() => {
 function WealthPulseV7() {
   // -- ALL STATE DECLARATIONS FIRST (handlers reference these via closure) -----
   const [user, setUser] = useState(null);
+  const [isPreview, setIsPreview] = useState(false); // guest browsing mode — no auth, no persistence
+  const [loginInitialMode, setLoginInitialMode] = useState('login'); // which tab LoginScreen opens on
+  const isPreviewRef = React.useRef(false);
   const cloudLoadDone = React.useRef(false);
   const isLoggingOut = React.useRef(false);
   // Always-current ref for logout save — avoids stale closure capturing old state
@@ -352,6 +357,47 @@ function WealthPulseV7() {
     }
   };
 
+  // Guest browsing: load dummy data, skip auth/onboarding entirely.
+  // cloudLoadDone.current is deliberately never set to true here, which blocks
+  // the auto-save effect below — nothing typed during preview ever persists.
+  const handlePreviewStart = () => {
+    isPreviewRef.current = true;
+    cloudLoadDone.current = false;
+    const d = getPreviewData();
+    setUser({ email: "preview@wealthpulse.local", name: "Tamu", photo: null, uid: null, isPreview: true });
+    setIsPreview(true);
+    setAssets(d.assets);
+    setDebts(d.debts);
+    setGoals(d.goals);
+    setRiskProfile(d.riskProfile);
+    setIsPro(false);
+    setIsProPlus(false);
+    setUploadCount(0);
+    setMonthlyUploadCount(0);
+    setMonthlyUploadMonth("");
+    setPulseCredits(d.pulseCredits);
+    setProExpiry(null);
+    setDispCur("IDR");
+    setSettings(d.settings);
+    setTheme("dark");
+    setCustomPresetId("midnight");
+    setActiveIncomes(d.activeIncomes);
+    setInsurances(d.insurances);
+    setRecurringItems(d.recurringItems);
+    setMonthlyExpense(d.monthlyExpense);
+    setMonthlyFixedIncome(d.monthlyFixedIncome);
+    setBonusPulse([]);
+    setReferrals([]);
+    setReferredBy("");
+    setNetworthSnapshots(d.networthSnapshots);
+    setAjWallets(d.ajWallets);
+    setAjTransactions(d.ajTransactions);
+    setAjBudgets(d.ajBudgets);
+    setOnboardingComplete(true);
+    setTab("profile");
+    setActiveApp(null);
+  };
+
   const handleLogout = async () => {
     isLoggingOut.current = true;
     // Read from the always-current ref — avoids stale closure capturing old state
@@ -376,6 +422,8 @@ function WealthPulseV7() {
     // and will immediately re-login the user if Firebase still shows them authenticated.
     try { await signOut(auth); } catch {}
     setLogoutSaving(false);
+    isPreviewRef.current = false;
+    setIsPreview(false);
     setUser(null);
     setAssets([]);
     setDebts([]);
@@ -405,6 +453,10 @@ function WealthPulseV7() {
     setActiveApp(null);
     setNetworthSnapshots([]);
   };
+
+  // Regular logout keeps the login tab; the preview banner's CTA jumps straight to Daftar.
+  const handleLogoutToLogin = () => { setLoginInitialMode('login'); handleLogout(); };
+  const handleExitToRegister = () => { setLoginInitialMode('register'); handleLogout(); };
 
   const handleUpgrade = (tierChoice = "pro", planId = "monthly") => {
     const planDays = { monthly: 30, biannual: 180, annual: 365 };
@@ -815,7 +867,7 @@ function WealthPulseV7() {
   // -- Firebase session check on mount ----------------------------------------
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
-      if (firebaseUser && !isLoggingOut.current) {
+      if (firebaseUser && !isLoggingOut.current && !isPreviewRef.current) {
         const isGoogle = firebaseUser.providerData?.some(p => p.providerId === 'google.com');
         if (firebaseUser.emailVerified || isGoogle) {
           // Guard: if cloud data is already loaded for this user, skip re-init.
@@ -852,7 +904,7 @@ function WealthPulseV7() {
       <div style={{ color: T.muted, fontSize: 13 }}>Memuat...</div>
     </div>
   );
-  if (!user) return <LoginScreen onLogin={handleLogin} T={T} keepSignIn={keepSignIn} setKeepSignIn={handleSetKeepSignIn} />;
+  if (!user) return <LoginScreen onLogin={handleLogin} T={T} keepSignIn={keepSignIn} setKeepSignIn={handleSetKeepSignIn} onPreview={handlePreviewStart} initialMode={loginInitialMode} />;
 
   // Onboarding — hard lock for new users until 13-step tutorial is complete
   if (!onboardingComplete) {
@@ -879,13 +931,16 @@ function WealthPulseV7() {
 
   if (!activeApp) {
     return (
-      <AppSelector
-        user={user}
-        T={T}
-        onSelect={handleSetActiveApp}
-        onLogout={handleLogout}
-        logoutSaving={logoutSaving}
-      />
+      <>
+        {isPreview && <PreviewBanner onRegister={handleExitToRegister} />}
+        <AppSelector
+          user={user}
+          T={T}
+          onSelect={handleSetActiveApp}
+          onLogout={handleLogoutToLogin}
+          logoutSaving={logoutSaving}
+        />
+      </>
     );
   }
 
@@ -893,6 +948,7 @@ function WealthPulseV7() {
   if (activeApp === "arthajourney") {
     return (
       <>
+        {isPreview && <PreviewBanner onRegister={handleExitToRegister} />}
         <ArthaJourneyApp
           user={user}
           T={T}
@@ -917,7 +973,7 @@ function WealthPulseV7() {
           setShowUpgrade={setShowUpgrade}
           activeApp={activeApp}
           setActiveApp={handleSetActiveApp}
-          onLogout={handleLogout}
+          onLogout={handleLogoutToLogin}
           logoutSaving={logoutSaving}
           ajWallets={ajWallets}
           setAjWallets={setAjWallets}
@@ -958,6 +1014,8 @@ function WealthPulseV7() {
   }
 
   return (
+    <>
+    {isPreview && <PreviewBanner onRegister={handleExitToRegister} />}
     <div
       style={{
         display: "flex",
@@ -1593,7 +1651,7 @@ function WealthPulseV7() {
         setIsPro={setIsPro}
         setShowUpgrade={setShowUpgrade}
         T={T}
-        onLogout={handleLogout}
+        onLogout={handleLogoutToLogin}
         logoutSaving={logoutSaving}
         fontScale={fontScale}
         setFontScale={setFontScale}
@@ -1750,6 +1808,7 @@ function WealthPulseV7() {
         budgets={ajBudgets}
       />
     </div>
+    </>
   );
 }
 
